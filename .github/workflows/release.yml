@@ -1,0 +1,63 @@
+name: Build and Release Windows Exe
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "V*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Check packaged entry point and version
+        shell: pwsh
+        run: |
+          python -m pip wheel --no-deps --wheel-dir build/wheels .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -I tests/check_wheel.py build/wheels
+
+      - name: Install PyInstaller
+        run: python -m pip install "pyinstaller>=6.0,<7.0"
+
+      - name: Build single-file executable
+        run: python -m PyInstaller --noconfirm --clean "桌面实时行情.spec"
+
+      - name: Extract release notes from changelog
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $sections = (Get-Content -Raw -Encoding utf8 CHANGELOG.md) -split '(?m)^## '
+          $notes = $sections | Where-Object { $_.StartsWith("$($env:GITHUB_REF_NAME) ", [StringComparison]::OrdinalIgnoreCase) }
+          if (-not $notes) { throw "Missing release notes for $env:GITHUB_REF_NAME" }
+          ($notes -split '\r?\n', 2)[1].Trim() | Set-Content build/release-notes.md -Encoding utf8
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-market-ticker-windows
+          path: dist/桌面实时行情.exe
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/桌面实时行情.exe
+          fail_on_unmatched_files: true
+          body_path: build/release-notes.md

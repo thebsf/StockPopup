@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "desktop-market-ticker"
+dynamic = ["version"]
+description = "Windows 轻量桌面实时行情悬浮窗（零第三方运行时依赖）"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = []
+
+[project.optional-dependencies]
+build = [
+    "pyinstaller>=6.0,<7.0",
+]
+
+[project.scripts]
+desktop-ticker = "desktop_ticker:main"
+
+[tool.setuptools]
+packages = ["ticker", "ticker.ui"]
+py-modules = ["desktop_ticker"]
+
+[tool.setuptools.dynamic]
+version = {attr = "ticker.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

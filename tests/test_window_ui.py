@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import sys
+import tkinter as tk
+import unittest
+from unittest.mock import patch
+
+from ticker.config import normalize_settings
+from ticker.models import COLOR_KEYS, TRANSPARENT_COLOR
+from ticker.ui.main_window import BUTTON_HEIGHT, BUTTON_WIDTH, TickerApp
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows layered window tests")
+class WindowTests(unittest.TestCase):
+    def setUp(self):
+        # Use actual Tk layout without showing a window or accessing user settings.
+        settings = normalize_settings({
+            **dict.fromkeys(COLOR_KEYS, ""),
+            "always_on_top": False,
+            "text_opacity": 0,
+            "width": 220,
+            "font_size": 20,
+        })
+        for p in (
+            patch("ticker.ui.main_window.load_settings", return_value=settings),
+            patch("ticker.ui.main_window.save_settings"),
+            patch.object(TickerApp, "refresh"),
+            patch.object(tk.Tk, "deiconify"),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        self.app = TickerApp()
+        self.addCleanup(self.app.close)
+        self.app.root.attributes("-alpha", 0)
+        self.app.root.wm_deiconify()
+        self.app.root.update()
+
+    def test_none_colors_do_not_break_startup_or_hide_controls(self):
+        app = self.app
+        self.assertEqual(app.rows["sh"]["name"].cget("fg"), TRANSPARENT_COLOR)
+        self.assertEqual(app.rows["sh"]["price"].cget("fg"), TRANSPARENT_COLOR)
+        self.assertEqual(len(app.button_widgets), 5)
+        for button in app.button_widgets:
+            self.assertNotEqual(button.cget("bg"), TRANSPARENT_COLOR)
+            self.assertNotEqual(button.cget("fg"), TRANSPARENT_COLOR)
+            self.assertNotEqual(button.cget("fg"), button.cget("bg"))
+        app.settings["sina_codes"] = ["sh600519"]
+        with patch.object(app.root, "attributes"):
+            app.apply_settings()
+        self.assertIn("custom:sh600519", app.rows)
+
+    def test_all_controls_fit_at_minimum_width_and_maximum_font(self):
+        app = self.app
+        right = app.root.winfo_rootx() + app.root.winfo_width()
+        previous = app.status_label.winfo_rootx() + app.status_label.winfo_width()
+        for button in app.button_widgets:
+            self.assertTrue(button.winfo_ismapped())
+            self.assertEqual((button.winfo_width(), button.winfo_height()), (BUTTON_WIDTH, BUTTON_HEIGHT))
+            self.assertGreaterEqual(button.winfo_rootx(), previous)
+            previous = button.winfo_rootx() + button.winfo_width()
+            self.assertLessEqual(previous, right)
+            self.assertLessEqual(app.font_button.measure(button.cget("text")), BUTTON_WIDTH)
+
+    def test_toolbar_actions_available_while_locked(self):
+        app = self.app
+        app.lock_button.invoke()
+        self.assertTrue(app.locked)
+        self.assertEqual(app.lock_button.cget("text"), app.icons["unlock"])
+        app.refresh.reset_mock()
+        app.request_refresh()
+        app.refresh.assert_not_called()
+        app.refresh_button.invoke()
+        app.refresh.assert_called_once()
+        app.pin_button.invoke()
+        self.assertTrue(app.settings["always_on_top"])
+        with patch.object(app.settings_dialog, "open") as opened:
+            app.settings_button.invoke()
+            opened.assert_called_once()
+        app.lock_button.invoke()
+        self.assertFalse(app.locked)
+
+
+if __name__ == "__main__":
+    unittest.main()
