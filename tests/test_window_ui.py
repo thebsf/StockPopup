@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from ticker.config import normalize_settings
 from ticker.models import COLOR_KEYS, TRANSPARENT_COLOR
-from ticker.ui.main_window import BUTTON_HEIGHT, BUTTON_WIDTH, TickerApp
+from ticker.ui.main_window import BUTTON_WIDTH, TickerApp
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows layered window tests")
@@ -115,11 +115,12 @@ class WindowTests(unittest.TestCase):
 
     def test_all_controls_fit_at_minimum_width_and_maximum_font(self):
         app = self.app
+        self.assertEqual(app.font_button.cget("size"), -11)
         right = app.root.winfo_rootx() + app.root.winfo_width()
         previous = app.status_label.winfo_rootx() + app.status_label.winfo_width()
         for button in app.button_widgets:
             self.assertTrue(button.winfo_ismapped())
-            self.assertEqual((button.winfo_width(), button.winfo_height()), (BUTTON_WIDTH, BUTTON_HEIGHT))
+            self.assertEqual((button.winfo_width(), button.winfo_height()), (30, 24))
             self.assertGreaterEqual(button.winfo_rootx(), previous)
             previous = button.winfo_rootx() + button.winfo_width()
             self.assertLessEqual(previous, right)

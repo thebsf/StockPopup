@@ -30,6 +30,7 @@ TREND_REFRESH_SECONDS = 300
 TREND_RETRY_BACKOFF_SECONDS = 60
 BUTTON_WIDTH = 30
 BUTTON_HEIGHT = 24
+ICON_SIZE_PX = 11
 
 
 class TickerApp:
@@ -113,10 +114,10 @@ class TickerApp:
         if "Segoe MDL2 Assets" in font.families(self.root):
             self.icons = dict(refresh="\ue72c", pin="\ue718", settings="\ue713",
                               lock="\ue72e", unlock="\ue785", close="\ue711")
-            self.font_button = font.Font(family="Segoe MDL2 Assets", size=-16)
+            self.font_button = font.Font(family="Segoe MDL2 Assets", size=-ICON_SIZE_PX)
         else:
             self.icons = dict(refresh="↻", pin="⌖", settings="⚙", lock="🔒", unlock="🔓", close="×")
-            self.font_button = font.Font(family="Segoe UI Symbol", size=-16, weight="bold")
+            self.font_button = font.Font(family="Segoe UI Symbol", size=-ICON_SIZE_PX, weight="bold")
         self.font_price = font.Font(family="Segoe UI", size=self.settings["price_font_size"], weight="bold")
 
         self.build_ui()
