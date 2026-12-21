@@ -46,6 +46,7 @@ jobs:
           $notes = $sections | Where-Object { $_.StartsWith("$($env:GITHUB_REF_NAME) ", [StringComparison]::OrdinalIgnoreCase) }
           if (-not $notes) { throw "Missing release notes for $env:GITHUB_REF_NAME" }
           ($notes -split '\r?\n', 2)[1].Trim() | Set-Content build/release-notes.md -Encoding utf8
+          Copy-Item -LiteralPath 'dist/桌面实时行情.exe' -Destination "dist/StockPopup-$env:GITHUB_REF_NAME.exe"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -58,6 +59,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/桌面实时行情.exe
+          files: dist/StockPopup-${{ github.ref_name }}.exe
           fail_on_unmatched_files: true
           body_path: build/release-notes.md

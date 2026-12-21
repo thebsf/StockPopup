@@ -68,7 +68,7 @@ class TickerApp:
         self.bg_root.bind("<ButtonPress-1>", self.start_background_pointer)
         self.bg_root.bind("<B1-Motion>", self.drag_background_pointer)
         self.bg_root.bind("<ButtonRelease-1>", self.finish_background_pointer)
-        self.bg_root.bind("<Double-Button-1>", lambda _event: self.request_refresh())
+        self.bg_root.bind("<Double-Button-1>", self.double_click_background)
         self.bg_root.bind("<Button-3>", lambda _event: self.request_close())
 
         self.root.bind("<Map>", self.request_layer_sync)
@@ -154,7 +154,9 @@ class TickerApp:
 
         # Reserve the right side before packing the expanding status label.
         toolbar = tk.Frame(top, bg=background, width=5 * (BUTTON_WIDTH + 2), height=BUTTON_HEIGHT)
+        self.toolbar = toolbar
         toolbar.pack(side="right")
+        toolbar.bind("<Configure>", self.request_layer_sync)
         self.refresh_button = self.action_button(toolbar, "refresh", self.refresh)
         self.pin_button = self.action_button(toolbar, "pin", self.toggle_top)
         self.settings_button = self.action_button(toolbar, "settings", self.open_settings)
@@ -251,11 +253,11 @@ class TickerApp:
         return button
 
     def style_toolbar(self) -> None:
-        # An opaque hit area is needed even with the entire background hidden.
         r, g, b = hex_to_rgb(self.settings["background"] or "#202328")
         light = 299 * r + 587 * g + 114 * b > 145000
-        normal, ink = ("#e3e8ee", "#233043") if light else ("#303841", "#e2e8f0")
-        selected, accent = ("#bddcf7", "#104677") if light else ("#214969", "#bce5ff")
+        ink, accent = ("#233043", "#095e9a") if light else ("#d8dee6", "#81c9ff")
+        close_hover = "#a92b36" if light else "#ff9292"
+        background = self.display_background()
         self.lock_button.config(text=self.icons["unlock" if self.locked else "lock"])
         for button in self.button_widgets:
             active = (button is self.pin_button and self.settings["always_on_top"]) or (
@@ -263,9 +265,9 @@ class TickerApp:
             )
             button.config(
                 fg=accent if active else ink,
-                bg=selected if active else normal,
-                activebackground="#ab4242" if button is self.close_button else "#336894",
-                activeforeground="#ffffff",
+                bg=background,
+                activebackground=background,
+                activeforeground=close_hover if button is self.close_button else accent,
             )
 
     def create_row(self, parent, name: str, symbol: str) -> dict[str, tk.Widget]:
@@ -450,8 +452,20 @@ class TickerApp:
     def display_background(self) -> str:
         return TRANSPARENT_COLOR
 
+    def position_background(self) -> None:
+        self.root.update_idletasks()
+        # Windows passes clicks through color-key pixels. With the backdrop off,
+        # keep only the toolbar hit area, leaving the rest click-through.
+        target = self.toolbar if self.is_background_transparent() else self.root
+        self.bg_root.geometry(
+            f"{target.winfo_width()}x{target.winfo_height()}"
+            f"{geometry_offset(target.winfo_rootx(), target.winfo_rooty())}"
+        )
+        # Commit the move before deiconify/SetWindowPos can restore the old coordinates.
+        self.bg_root.update_idletasks()
+
     def sync_background_window(self) -> None:
-        if self.starting or self.closing or self.is_background_transparent():
+        if self.starting or self.closing:
             try:
                 if self.bg_root.winfo_exists():
                     self.bg_root.withdraw()
@@ -461,12 +475,10 @@ class TickerApp:
         self.root.update_idletasks()
         apply_tool_window_style(self.root)
         apply_tool_window_style(self.bg_root)
-        self.bg_root.configure(bg=self.settings["background"])
-        self.bg_root.geometry(
-            f"{self.root.winfo_width()}x{self.root.winfo_height()}"
-            f"{geometry_offset(self.root.winfo_x(), self.root.winfo_y())}"
-        )
-        self.bg_root.attributes("-alpha", self.settings["background_opacity"])
+        self.bg_root.configure(bg=self.settings["background"] or TRANSPARENT_COLOR)
+        self.position_background()
+        opacity = 1 / 255 if self.is_background_transparent() else self.settings["background_opacity"]
+        self.bg_root.attributes("-alpha", opacity)
         self.bg_root.attributes("-topmost", self.settings["always_on_top"])
         self.bg_root.deiconify()
         keep_window_behind(self.bg_root, self.root)
@@ -832,11 +844,8 @@ class TickerApp:
         x = event.x_root - self.drag_start[0]
         y = event.y_root - self.drag_start[1]
         self.root.geometry(geometry_offset(x, y))
-        if not self.is_background_transparent():
-            self.bg_root.geometry(
-                f"{self.root.winfo_width()}x{self.root.winfo_height()}{geometry_offset(x, y)}"
-            )
-            keep_window_behind(self.bg_root, self.root)
+        self.position_background()
+        keep_window_behind(self.bg_root, self.root)
 
     def finish_drag(self, _event=None) -> None:
         if self.locked or self.drag_mode != "move":
@@ -860,17 +869,23 @@ class TickerApp:
 
     def start_background_pointer(self, event) -> None:
         keep_window_behind(self.bg_root, self.root)
+        self.drag_mode = "button"
         if self.invoke_action_button_at(event.x_root, event.y_root):
             return
-        if self.locked:
+        if self.locked or self.is_background_transparent():
             return
         if event.x >= self.bg_root.winfo_width() - 18 and event.y >= self.bg_root.winfo_height() - 18:
             self.start_resize(event)
         else:
             self.start_drag(event)
 
+    def double_click_background(self, event) -> None:
+        self.drag_mode = "button"
+        if not self.invoke_action_button_at(event.x_root, event.y_root):
+            self.request_refresh()
+
     def drag_background_pointer(self, event) -> None:
-        if self.locked:
+        if self.locked or self.drag_mode == "button":
             return
         if self.drag_mode == "resize":
             self.resize(event)
@@ -878,7 +893,7 @@ class TickerApp:
             self.drag(event)
 
     def finish_background_pointer(self, event) -> None:
-        if self.locked:
+        if self.locked or self.drag_mode == "button":
             return
         if self.drag_mode == "resize":
             self.finish_resize(event)
@@ -892,11 +907,8 @@ class TickerApp:
         width = max(220, min(800, start_width + event.x_root - start_x))
         height = max(90, min(1000, start_height + event.y_root - start_y))
         self.root.geometry(f"{width}x{height}")
-        if not self.is_background_transparent():
-            self.bg_root.geometry(
-                f"{width}x{height}{geometry_offset(self.root.winfo_x(), self.root.winfo_y())}"
-            )
-            keep_window_behind(self.bg_root, self.root)
+        self.position_background()
+        keep_window_behind(self.bg_root, self.root)
 
     def finish_resize(self, _event) -> None:
         if self.locked:
