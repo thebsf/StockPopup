@@ -91,17 +91,17 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(app.locked)
         app.refresh.assert_called_once()
 
-    def test_background_hit_area_follows_toolbar_when_backdrop_hidden(self):
+    def test_hidden_backdrop_keeps_only_toolbar_and_resize_targets(self):
         app = self.app
-        for color, opacity, target in (("#202328", 0.72, app.root), ("", 0.72, app.toolbar),
-                                       ("#202328", 0, app.toolbar)):
+        for color, opacity, hidden in (("#202328", 0.72, False), ("", 0.72, True),
+                                       ("#202328", 0, True), ("#202328", 0.72, False)):
             app.settings.update(background=color, background_opacity=opacity)
-            with patch.object(app.bg_root, "geometry") as geometry:
-                app.sync_background_window()
-            geometry.assert_called_with(
-                f"{target.winfo_width()}x{target.winfo_height()}+{target.winfo_rootx()}+{target.winfo_rooty()}"
-            )
-            self.assertAlmostEqual(app.bg_root.attributes("-alpha"), 0.72 if target is app.root else 1/255, delta=0.004)
+            app.sync_background_window()
+            self.assertEqual(bool(app.bg_toolbar.place_info()), hidden)
+            self.assertTrue(app.bg_corner.place_info())
+            self.assertEqual(str(app.bg_root.attributes("-transparentcolor")), TRANSPARENT_COLOR if hidden else "")
+            self.assertNotEqual(app.bg_corner.cget("bg"), TRANSPARENT_COLOR)
+            self.assertAlmostEqual(app.bg_root.attributes("-alpha"), 1/255 if hidden else 0.72, delta=0.004)
 
     def test_toolbar_hit_area_tracks_a_mapped_window_after_resize(self):
         app = self.app
@@ -110,8 +110,61 @@ class WindowTests(unittest.TestCase):
             app.root.geometry(f"{width}x160+{x}+{y}")
             app.sync_background_window()
             app.root.update()
-            for metric in ("winfo_rootx", "winfo_rooty", "winfo_width", "winfo_height"):
-                self.assertEqual(getattr(app.bg_root, metric)(), getattr(app.toolbar, metric)(), metric)
+            for target, hit_area in ((app.toolbar, app.bg_toolbar), (app.resize_handle, app.bg_corner)):
+                for metric in ("winfo_rootx", "winfo_rooty", "winfo_width", "winfo_height"):
+                    self.assertEqual(getattr(hit_area, metric)(), getattr(target, metric)(), metric)
+
+    def test_crowded_rows_cannot_push_handle_or_footer_out_of_window(self):
+        app = self.app
+        for width, height in ((281, 267), (220, 90)):
+            app.root.geometry(f"{width}x{height}")
+            app.root.update()
+            self.assertTrue(app.updated_label.winfo_ismapped())
+            self.assertTrue(app.resize_handle.winfo_ismapped())
+            self.assertEqual(app.resize_handle.winfo_geometry(), f"22x22+{width - 22}+{height - 22}")
+            self.assertNotEqual(app.resize_handle.cget("fg"), TRANSPARENT_COLOR)
+
+    def test_corner_drag_resizes_both_layers_and_saves_only_on_release(self):
+        app = self.app
+        app.bg_root.wm_deiconify()
+        app.root.geometry("281x267+80+80")
+        app.root.update()
+        for color, opacity in (("", 0), ("#202328", 0.01)):
+            app.settings.update(background=color, background_opacity=opacity)
+            app.sync_background_window()
+            app.root.update()
+            for target, dx, dy in ((app.bg_corner, 31, 42), (app.resize_handle, -31, -42)):
+                with patch.object(app, "persist_settings") as save:
+                    width = app.root.winfo_width() + dx
+                    height = app.root.winfo_height() + dy
+                    target.event_generate("<ButtonPress-1>", x=3, y=3)
+                    target.event_generate("<B1-Motion>", x=3 + dx, y=3 + dy)
+                    app.root.update()
+                    save.assert_not_called()
+                    target.event_generate("<ButtonRelease-1>", x=3, y=3)
+                    app.root.update()
+                    save.assert_called_once()
+                    self.assertEqual(app.root.geometry(), f"{width}x{height}+80+80")
+                    self.assertEqual(app.bg_root.geometry(), app.root.geometry())
+                    self.assertEqual((app.settings["width"], app.settings["height"]), (width, height))
+
+    def test_locked_corner_cannot_resize_or_move(self):
+        app = self.app
+        app.bg_root.wm_deiconify()
+        app.root.update()
+        app.toggle_lock()
+        before = app.root.geometry()
+        with patch.object(app, "persist_settings") as save:
+            for target in (app.resize_handle, app.bg_corner):
+                target.event_generate("<ButtonPress-1>", x=10, y=10)
+                target.event_generate("<B1-Motion>", x=40, y=50)
+                target.event_generate("<ButtonRelease-1>", x=40, y=50)
+                app.root.update()
+            save.assert_not_called()
+        self.assertEqual(app.root.geometry(), before)
+        self.assertEqual(app.resize_handle.cget("fg"), TRANSPARENT_COLOR)
+        app.toggle_lock()
+        self.assertNotEqual(app.resize_handle.cget("fg"), TRANSPARENT_COLOR)
 
     def test_all_controls_fit_at_minimum_width_and_maximum_font(self):
         app = self.app

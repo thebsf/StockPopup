@@ -31,6 +31,7 @@ TREND_RETRY_BACKOFF_SECONDS = 60
 BUTTON_WIDTH = 30
 BUTTON_HEIGHT = 24
 ICON_SIZE_PX = 11
+RESIZE_SIZE = 22
 
 
 class TickerApp:
@@ -66,6 +67,9 @@ class TickerApp:
         self.bg_root.configure(bg=self.settings["background"] or TRANSPARENT_COLOR)
         self.bg_root.attributes("-topmost", self.settings["always_on_top"])
         self.bg_root.attributes("-alpha", self.settings["background_opacity"])
+        self.bg_toolbar = tk.Frame(self.bg_root, bg="#000000")
+        self.bg_corner = tk.Frame(self.bg_root, cursor="size_nw_se")
+        self.bg_corner.place(relx=1, rely=1, anchor="se", width=RESIZE_SIZE, height=RESIZE_SIZE)
         self.bg_root.bind("<ButtonPress-1>", self.start_background_pointer)
         self.bg_root.bind("<B1-Motion>", self.drag_background_pointer)
         self.bg_root.bind("<ButtonRelease-1>", self.finish_background_pointer)
@@ -194,9 +198,11 @@ class TickerApp:
         self.sync_quote_rows()
         self.apply_quote_visibility()
 
-        footer = tk.Frame(self.shell, bg=background, height=14)
+        # Reserve the footer before the rows consume the remaining height.
+        footer = tk.Frame(self.shell, bg=background, height=18)
         self.bg_widgets.append(footer)
-        footer.pack(fill="x", padx=7, pady=(0, 3))
+        footer.pack(side="bottom", before=self.content, fill="x", padx=(7, RESIZE_SIZE))
+        footer.pack_propagate(False)
         self._bind_widget_interactions(footer)
 
         self.updated_label = tk.Label(
@@ -205,20 +211,25 @@ class TickerApp:
             bg=background,
             fg=self.text_color("muted"),
             font=self.font_small,
+            borderwidth=0,
+            pady=0,
         )
         self.muted_widgets.append(self.updated_label)
         self.updated_label.pack(side="left")
         self._bind_widget_interactions(self.updated_label)
 
         self.resize_handle = tk.Label(
-            footer,
+            self.root,
             text="◢",
             bg=background,
-            fg=self.text_color("button"),
-            font=self.font_small,
+            font=self.font_status,
+            anchor="se",
+            padx=3,
+            pady=2,
+            borderwidth=0,
             cursor="size_nw_se",
         )
-        self.resize_handle.pack(side="right", padx=(5, 0))
+        self.resize_handle.place(relx=1, rely=1, anchor="se", width=RESIZE_SIZE, height=RESIZE_SIZE)
         self.resize_handle.bind("<ButtonPress-1>", self.start_resize)
         self.resize_handle.bind("<B1-Motion>", self.resize)
         self.resize_handle.bind("<ButtonRelease-1>", self.finish_resize)
@@ -230,6 +241,8 @@ class TickerApp:
             bg=background,
             fg=self.text_color("muted"),
             font=self.font_small,
+            borderwidth=0,
+            pady=0,
         )
         self.muted_widgets.append(self.latency_label)
         self.latency_label.pack(side="right")
@@ -260,6 +273,9 @@ class TickerApp:
         close_hover = "#a92b36" if light else "#ff9292"
         background = self.display_background()
         self.lock_button.config(text=self.icons["unlock" if self.locked else "lock"])
+        cursor = "arrow" if self.locked else "size_nw_se"
+        self.bg_corner.config(cursor=cursor)
+        self.resize_handle.config(cursor=cursor, fg=ink if not self.locked else background)
         for button in self.button_widgets:
             active = (button is self.pin_button and self.settings["always_on_top"]) or (
                 button is self.lock_button and self.locked
@@ -280,12 +296,14 @@ class TickerApp:
 
         left = tk.Frame(row, bg=background)
         self.bg_widgets.append(left)
-        left.pack(side="left", fill="x", expand=True, padx=2, pady=1)
+        left.pack(side="left", fill="x", expand=True, padx=2)
         self._bind_widget_interactions(left)
 
         name_label = tk.Label(
             left,
             text=name,
+            borderwidth=0,
+            pady=0,
             bg=background,
             fg=self.text_color("text"),
             font=self.font_title,
@@ -296,12 +314,14 @@ class TickerApp:
 
         right = tk.Frame(row, bg=background)
         self.bg_widgets.append(right)
-        right.pack(side="right", padx=2, pady=1)
+        right.pack(side="right", padx=2)
         self._bind_widget_interactions(right)
 
         price_label = tk.Label(
             right,
             text="--",
+            borderwidth=0,
+            pady=0,
             bg=background,
             fg=self.text_color("price"),
             font=self.font_price,
@@ -314,6 +334,8 @@ class TickerApp:
         change_label = tk.Label(
             right,
             text="--",
+            borderwidth=0,
+            pady=0,
             bg=background,
             fg=self.text_color("muted"),
             font=self.font_small,
@@ -437,7 +459,6 @@ class TickerApp:
         for widget in self.muted_widgets:
             widget.config(bg=background, fg=self.text_color("muted"))
         self.style_toolbar()
-        self.resize_handle.config(bg=background, fg=self.text_color("button"))
 
         if self.latest_quotes:
             for key, quote in self.latest_quotes:
@@ -455,13 +476,16 @@ class TickerApp:
 
     def position_background(self) -> None:
         self.root.update_idletasks()
-        # Windows passes clicks through color-key pixels. With the backdrop off,
-        # keep only the toolbar hit area, leaving the rest click-through.
-        target = self.toolbar if self.is_background_transparent() else self.root
         self.bg_root.geometry(
-            f"{target.winfo_width()}x{target.winfo_height()}"
-            f"{geometry_offset(target.winfo_rootx(), target.winfo_rooty())}"
+            f"{self.root.winfo_width()}x{self.root.winfo_height()}"
+            f"{geometry_offset(self.root.winfo_rootx(), self.root.winfo_rooty())}"
         )
+        if self.is_background_transparent():
+            self.bg_toolbar.place(
+                x=self.toolbar.winfo_rootx() - self.root.winfo_rootx(),
+                y=self.toolbar.winfo_rooty() - self.root.winfo_rooty(),
+                width=self.toolbar.winfo_width(), height=self.toolbar.winfo_height(),
+            )
         # Commit the move before deiconify/SetWindowPos can restore the old coordinates.
         self.bg_root.update_idletasks()
 
@@ -476,9 +500,16 @@ class TickerApp:
         self.root.update_idletasks()
         apply_tool_window_style(self.root)
         apply_tool_window_style(self.bg_root)
-        self.bg_root.configure(bg=self.settings["background"] or TRANSPARENT_COLOR)
+        # With no backdrop, only the toolbar and resize corner should catch clicks.
+        hidden = self.is_background_transparent()
+        background = self.settings["background"]
+        if not hidden:
+            self.bg_toolbar.place_forget()
+        self.bg_root.configure(bg=TRANSPARENT_COLOR if hidden else background)
+        self.bg_corner.configure(bg="#000000" if hidden else background)
+        self.bg_root.attributes("-transparentcolor", TRANSPARENT_COLOR if hidden else "")
         self.position_background()
-        opacity = 1 / 255 if self.is_background_transparent() else self.settings["background_opacity"]
+        opacity = 1 / 255 if hidden else self.settings["background_opacity"]
         self.bg_root.attributes("-alpha", opacity)
         self.bg_root.attributes("-topmost", self.settings["always_on_top"])
         self.bg_root.deiconify()
@@ -868,19 +899,26 @@ class TickerApp:
             self.root.winfo_height(),
         )
 
+    def in_resize_corner(self, event) -> bool:
+        # Depending on transparency, Windows can report the frame or its parent.
+        dx = self.root.winfo_rootx() + self.root.winfo_width() - event.x_root
+        dy = self.root.winfo_rooty() + self.root.winfo_height() - event.y_root
+        return 0 < dx <= RESIZE_SIZE and 0 < dy <= RESIZE_SIZE
+
     def start_background_pointer(self, event) -> None:
         keep_window_behind(self.bg_root, self.root)
         self.drag_mode = "button"
         if self.invoke_action_button_at(event.x_root, event.y_root):
             return
-        if self.locked or self.is_background_transparent():
-            return
-        if event.x >= self.bg_root.winfo_width() - 18 and event.y >= self.bg_root.winfo_height() - 18:
+        if self.in_resize_corner(event):
             self.start_resize(event)
-        else:
+        elif not self.is_background_transparent():
             self.start_drag(event)
 
     def double_click_background(self, event) -> None:
+        if self.in_resize_corner(event):
+            self.start_resize(event)
+            return
         self.drag_mode = "button"
         if not self.invoke_action_button_at(event.x_root, event.y_root):
             self.request_refresh()
@@ -902,7 +940,7 @@ class TickerApp:
             self.finish_drag(event)
 
     def resize(self, event) -> None:
-        if self.locked:
+        if self.locked or self.drag_mode != "resize":
             return
         start_x, start_y, start_width, start_height = self.resize_start
         width = max(220, min(800, start_width + event.x_root - start_x))
@@ -912,8 +950,9 @@ class TickerApp:
         keep_window_behind(self.bg_root, self.root)
 
     def finish_resize(self, _event) -> None:
-        if self.locked:
+        if self.locked or self.drag_mode != "resize":
             return
+        self.drag_mode = "idle"
         self.settings["width"] = self.root.winfo_width()
         self.settings["height"] = self.root.winfo_height()
         self.persist_settings()
